@@ -7,6 +7,7 @@
   // ---------------------------------------------------------------- constants
   const STORAGE_KEY = 'memoir_demo_v1';
   const THEME_KEY = 'memoir_demo_theme';
+  const BOOK_KEY = 'memoir_book_meta';
   const MOODS = [
     ['neutral', '平静'],
     ['joyful', '喜悦'],
@@ -17,7 +18,7 @@
   const MAX_MEDIA = 4;
 
   // ---------------------------------------------------------------- state
-  const ui = { q: '', mood: '', tag: '' };
+  const ui = { q: '', mood: '', tag: '', tlTag: '' };
   let draft = null;
 
   function uid() {
@@ -170,6 +171,132 @@
 
   function safeDataUrl(value) {
     return typeof value === 'string' && /^data:image\/(png|jpe?g|webp|gif);base64,/i.test(value) ? value : '';
+  }
+
+  // ---------------------------------------------------------------- share / merge
+  function bookMeta() {
+    try {
+      return Object.assign({ title: '我的人生故事', dedication: '' }, JSON.parse(localStorage.getItem(BOOK_KEY) || '{}'));
+    } catch (e) {
+      return { title: '我的人生故事', dedication: '' };
+    }
+  }
+
+  function saveBookMeta(meta) {
+    localStorage.setItem(BOOK_KEY, JSON.stringify(meta));
+  }
+
+  function b64(buf) {
+    return btoa(String.fromCharCode(...new Uint8Array(buf)));
+  }
+
+  function unb64(str) {
+    return Uint8Array.from(atob(str), (c) => c.charCodeAt(0));
+  }
+
+  async function deriveKey(passphrase, salt) {
+    const material = await crypto.subtle.importKey('raw', new TextEncoder().encode(passphrase), 'PBKDF2', false, ['deriveKey']);
+    return crypto.subtle.deriveKey(
+      { name: 'PBKDF2', salt, iterations: 150000, hash: 'SHA-256' },
+      material,
+      { name: 'AES-GCM', length: 256 },
+      false,
+      ['encrypt', 'decrypt'],
+    );
+  }
+
+  async function encryptShare(payload, passphrase) {
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const key = await deriveKey(passphrase, salt);
+    const cipher = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(JSON.stringify(payload)));
+    return {
+      type: 'memoir-share-encrypted',
+      version: 1,
+      kdf: 'PBKDF2-SHA256-150000',
+      salt: b64(salt),
+      iv: b64(iv),
+      ciphertext: b64(cipher),
+    };
+  }
+
+  async function decryptShare(pkg, passphrase) {
+    const key = await deriveKey(passphrase, unb64(pkg.salt));
+    const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(pkg.iv) }, key, unb64(pkg.ciphertext));
+    return JSON.parse(new TextDecoder().decode(plain));
+  }
+
+  function cleanEntry(e) {
+    const mood = MOODS.some((m) => m[0] === e.mood) ? e.mood : 'neutral';
+    return {
+      id: typeof e.id === 'string' && e.id ? e.id : uid(),
+      title: String(e.title || '未命名').slice(0, 200),
+      content: String(e.content || ''),
+      date: /^\d{4}-\d{2}-\d{2}$/.test(String(e.date || '')) ? e.date : daysAgo(0),
+      mood,
+      tags: Array.isArray(e.tags) ? e.tags.map(String).slice(0, 20) : [],
+      media: (Array.isArray(e.media) ? e.media : []).filter((m) => m && safeDataUrl(m.dataUrl)).slice(0, MAX_MEDIA),
+      createdAt: e.createdAt || new Date().toISOString(),
+      updatedAt: e.updatedAt || new Date().toISOString(),
+    };
+  }
+
+  function mergeEntries(incoming) {
+    const byId = new Map(entries.map((e) => [e.id, e]));
+    const byKey = new Map(entries.map((e) => [e.title + '|' + e.date, e]));
+    let added = 0, updated = 0, same = 0;
+    for (const raw of incoming) {
+      if (!raw || typeof raw !== 'object' || typeof raw.title !== 'string') continue;
+      const e = cleanEntry(raw);
+      const hit = byId.get(e.id) || byKey.get(e.title + '|' + e.date);
+      if (!hit) {
+        byId.set(e.id, e);
+        byKey.set(e.title + '|' + e.date, e);
+        added += 1;
+      } else if ((e.updatedAt || '') > (hit.updatedAt || '')) {
+        byId.set(hit.id, e);
+        byKey.set(e.title + '|' + e.date, e);
+        updated += 1;
+      } else {
+        same += 1;
+      }
+    }
+    return { list: [...byId.values()], added, updated, same };
+  }
+
+  function finalizeImport(list) {
+    const valid = (Array.isArray(list) ? list : []).filter((e) => e && typeof e === 'object' && typeof e.title === 'string');
+    if (!valid.length) { toast('没有可导入的记忆'); return; }
+    const merged = mergeEntries(valid);
+    if (!confirm(`新增 ${merged.added} 条，更新 ${merged.updated} 条，跳过 ${merged.same} 条。合并到当前数据？`)) return;
+    if (save(merged.list)) {
+      toast('已合并');
+      location.hash = '#/';
+      route();
+    }
+  }
+
+  function openShareDialog(mode, onConfirm) {
+    const dlg = document.getElementById('share-dialog');
+    const input = document.getElementById('share-passphrase');
+    const confirmBtn = document.getElementById('share-confirm');
+    document.getElementById('share-dialog-title').textContent = mode === 'export' ? '导出分享包' : '解密分享包';
+    document.getElementById('share-dialog-desc').textContent = mode === 'export'
+      ? '可选口令加密（AES-GCM）。口令不会保存，请自行记牢并发给家人。'
+      : '这个分享包已加密，请输入导出时的口令。';
+    input.value = '';
+    input.placeholder = mode === 'export' ? '加密口令；留空则不加密' : '输入口令';
+    const handler = (ev) => {
+      ev.preventDefault();
+      const pass = input.value;
+      confirmBtn.removeEventListener('click', handler);
+      dlg.close();
+      onConfirm(pass);
+    };
+    confirmBtn.addEventListener('click', handler);
+    document.getElementById('share-cancel').onclick = () => dlg.close();
+    dlg.showModal();
+    input.focus();
   }
 
   // ---------------------------------------------------------------- routing
@@ -518,8 +645,10 @@
   }
 
   function renderTimeline() {
+    const tags = allTags();
+    const list = entries.filter((e) => !ui.tlTag || (e.tags || []).includes(ui.tlTag));
     const years = {};
-    [...entries].sort((a, b) => (b.date || '').localeCompare(a.date || '')).forEach((e) => {
+    [...list].sort((a, b) => (b.date || '').localeCompare(a.date || '')).forEach((e) => {
       const y = (e.date || '').slice(0, 4) || '未标注';
       (years[y] = years[y] || []).push(e);
     });
@@ -527,6 +656,10 @@
     view(`
       <h1>时间轴</h1>
       <p class="lead">按年份回看。每年是一条线索，不是一个结论。</p>
+      ${tags.length ? `<div class="chips" id="tl-tags" role="group" aria-label="按标签筛选时间轴">
+        <button class="chip" data-tag="" aria-pressed="${ui.tlTag === ''}">全部</button>
+        ${tags.map((t) => `<button class="chip" data-tag="${esc(t)}" aria-pressed="${ui.tlTag === t}">${esc(t)}</button>`).join('')}
+      </div>` : ''}
       ${keys.length ? keys.map((y) => `
         <section class="card">
           <div class="card-head"><h2 style="margin:0">${esc(y)}</h2><span class="card-sub">${years[y].length} 条</span></div>
@@ -539,8 +672,15 @@
               </a>
             </li>`).join('')}
           </ol>
-        </section>`).join('') : emptyBlock('还没有记忆', '写第一条后，时间轴会自动出现。')}
+        </section>`).join('') : emptyBlock('没有匹配的记忆', ui.tlTag ? '试试「全部」。' : '写第一条后，时间轴会自动出现。')}
     `);
+    const chips = document.getElementById('tl-tags');
+    if (chips) chips.addEventListener('click', (ev) => {
+      const btn = ev.target.closest('[data-tag]');
+      if (!btn) return;
+      ui.tlTag = btn.dataset.tag;
+      renderTimeline();
+    });
   }
 
   function groupedByYear() {
@@ -556,10 +696,17 @@
     const groups = groupedByYear();
     const years = Object.keys(groups).sort();
     if (!years.length) { view(emptyBlock('故事书是空的', '先写几条记忆，再回来生成。')); return; }
-    const count = entries.reduce((n, e) => n + 1, 0);
+    const count = entries.length;
+    const meta = bookMeta();
     view(`
       <div class="book-actions">
         <p class="muted" style="margin:0 0 8px">预览 · ${count} 段记忆 · ${years.length} 个年份</p>
+        <div class="grid-2">
+          <div class="field"><label class="label" for="book-title-input">书名</label>
+            <input class="input" id="book-title-input" value="${esc(meta.title)}" maxlength="60" /></div>
+          <div class="field"><label class="label" for="book-dedication-input">献词（可选）</label>
+            <input class="input" id="book-dedication-input" value="${esc(meta.dedication)}" maxlength="120" placeholder="献给…" /></div>
+        </div>
         <div class="btn-row" style="margin:0 0 18px">
           <button class="btn" id="book-print">打印 / 存为 PDF</button>
           <button class="btn ghost" id="book-html">下载 HTML</button>
@@ -569,7 +716,8 @@
       <article class="book" id="book">
         <header class="book-cover">
           <p class="eyebrow">MEMOIR · 私人记忆档案</p>
-          <h1>我的人生故事</h1>
+          <h1 id="book-title">${esc(meta.title)}</h1>
+          <p class="book-dedication muted" id="book-dedication">${esc(meta.dedication)}</p>
           <p class="muted">${count} 段记忆 · 生成于 ${fmtDate(daysAgo(0))}</p>
         </header>
         ${years.map((y) => `
@@ -596,6 +744,18 @@
       download('memoir-book-' + daysAgo(0) + '.md', buildBookMarkdown(), 'text/markdown');
       toast('故事书 Markdown 已下载');
     });
+    document.getElementById('book-title-input').addEventListener('input', (ev) => {
+      const m = bookMeta();
+      m.title = ev.target.value;
+      saveBookMeta(m);
+      document.getElementById('book-title').textContent = m.title || '我的人生故事';
+    });
+    document.getElementById('book-dedication-input').addEventListener('input', (ev) => {
+      const m = bookMeta();
+      m.dedication = ev.target.value;
+      saveBookMeta(m);
+      document.getElementById('book-dedication').textContent = m.dedication;
+    });
   }
 
   function bookGroups() {
@@ -604,7 +764,8 @@
 
   function buildBookMarkdown() {
     const groups = bookGroups();
-    const lines = ['# 我的人生故事', '', `> ${entries.length} 段记忆 · 生成于 ${daysAgo(0)} · Memoir 记忆工作台`, ''];
+    const meta = bookMeta();
+    const lines = ['# ' + meta.title, '', meta.dedication ? '> ' + meta.dedication + '\n' : '', `> ${entries.length} 段记忆 · 生成于 ${daysAgo(0)} · Memoir 记忆工作台`, ''];
     Object.keys(groups).sort().forEach((y) => {
       lines.push(`## ${y}`, '');
       groups[y].forEach((e) => {
@@ -616,6 +777,7 @@
 
   function buildBookHtml() {
     const groups = bookGroups();
+    const meta = bookMeta();
     const years = Object.keys(groups).sort();
     return `<!DOCTYPE html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -628,11 +790,12 @@
   .body { white-space: pre-wrap; } img { max-width: 100%; border-radius: 8px; margin: 10px 0; }
   .cover { text-align: center; padding: 80px 0 60px; border-bottom: 1px solid var(--mist); }
   .kicker { letter-spacing: .2em; color: var(--amber); font-size: 12px; }
+  .dedication { color: var(--sage); font-style: italic; }
   .entry { margin-bottom: 36px; page-break-inside: avoid; }
   footer { margin-top: 60px; color: var(--sage); font-size: 12px; text-align: center; }
   @media print { body { max-width: none; padding: 0; } .year { page-break-before: always; } }
 </style></head><body>
-<header class="cover"><p class="kicker">MEMOIR · 私人记忆档案</p><h1>我的人生故事</h1><p>${entries.length} 段记忆 · 生成于 ${daysAgo(0)}</p></header>
+<header class="cover"><p class="kicker">MEMOIR · 私人记忆档案</p><h1>${esc(meta.title)}</h1>${meta.dedication ? `<p class="dedication">${esc(meta.dedication)}</p>` : ''}<p>${entries.length} 段记忆 · 生成于 ${daysAgo(0)}</p></header>
 ${years.map((y) => `<section class="year"><h2>${y}</h2>${groups[y].map((e) => `<article class="entry"><h3>${esc(e.title)}</h3><p class="meta">${fmtDate(e.date)} · ${esc(moodLabel(e.mood))}${(e.tags || []).length ? ' · ' + (e.tags || []).map(esc).join(' / ') : ''}</p><div class="body">${esc(e.content || '')}</div>${(e.media || []).map((m) => `<img src="${safeDataUrl(m.dataUrl)}" alt="${esc(m.name || '照片')}">`).join('')}</article>`).join('')}</section>`).join('')}
 <footer>由 Memoir 记忆工作台生成 · 数据仅在本机</footer></body></html>`;
   }
@@ -640,6 +803,7 @@ ${years.map((y) => `<section class="year"><h2>${y}</h2>${groups[y].map((e) => `<
   function renderProfile() {
     const s = statCounts();
     const theme = document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
+    const canEncrypt = !!crypto.subtle;
     view(`
       <h1>我的</h1>
       <section class="card">
@@ -659,12 +823,13 @@ ${years.map((y) => `<section class="year"><h2>${y}</h2>${groups[y].map((e) => `<
       </section>
 
       <section class="card">
-        <h2>数据</h2>
-        <p class="muted">数据只在本浏览器。换设备请导出 JSON 再导入。</p>
-        <div class="btn-row">
-          <button class="btn" id="export">导出备份</button>
-          <label class="btn ghost" for="import" style="cursor:pointer">导入备份</label>
-          <input id="import" type="file" accept="application/json" hidden />
+        <h2>数据与分享</h2>
+        <p class="muted">数据只在本浏览器。换设备或给家人时，导出后导入（导入是合并，不会覆盖现有记忆）。</p>
+        <div class="btn-row" style="margin-top:8px">
+          <button class="btn" id="export">导出完整备份</button>
+          <button class="btn ghost" id="export-share">导出分享包${canEncrypt ? '（可加密）' : ''}</button>
+          <label class="btn ghost" for="import" style="cursor:pointer">导入备份 / 分享包</label>
+          <input id="import" type="file" accept="application/json,.json" hidden />
           <button class="btn danger" id="wipe">清空全部</button>
         </div>
       </section>
@@ -688,29 +853,46 @@ ${years.map((y) => `<section class="year"><h2>${y}</h2>${groups[y].map((e) => `<
       toast('备份已导出');
     });
 
+    document.getElementById('export-share').addEventListener('click', () => {
+      openShareDialog('export', async (pass) => {
+        const payload = { type: 'memoir-share', version: 1, exportedAt: new Date().toISOString(), entries };
+        try {
+          const out = pass ? await encryptShare(payload, pass) : payload;
+          download('memoir-share-' + daysAgo(0) + '.json', JSON.stringify(out, null, 2));
+          toast(pass ? '加密分享包已导出' : '分享包已导出');
+        } catch (err) {
+          toast('导出失败：' + err.message);
+        }
+      });
+    });
+
     document.getElementById('import').addEventListener('change', (ev) => {
       const file = ev.target.files[0];
+      ev.target.value = '';
       if (!file) return;
       const reader = new FileReader();
-      reader.onload = () => {
+      reader.onload = async () => {
         try {
           const data = JSON.parse(String(reader.result));
+          if (data && data.type === 'memoir-share-encrypted') {
+            openShareDialog('import', async (pass) => {
+              try {
+                const plain = await decryptShare(data, pass);
+                finalizeImport(plain.entries);
+              } catch (err) {
+                toast('解密失败：口令错误或文件损坏');
+              }
+            });
+            return;
+          }
           const list = Array.isArray(data) ? data : Array.isArray(data.entries) ? data.entries : null;
-          if (!list || !list.every(isEntry)) throw new Error('格式不正确：需要记忆数组');
-          if (!confirm(`将用备份中的 ${list.length} 条记忆替换当前数据，确定吗？`)) return;
-          const clean = list.map((e) => ({
-            ...e,
-            media: (Array.isArray(e.media) ? e.media : [])
-              .filter((m) => m && safeDataUrl(m.dataUrl))
-              .slice(0, MAX_MEDIA),
-          }));
-          if (save(clean)) { toast('已导入'); location.hash = '#/'; route(); }
+          if (!list) throw new Error('格式不正确：需要记忆数组或分享包');
+          finalizeImport(list);
         } catch (err) {
           toast('导入失败：' + err.message);
         }
       };
       reader.readAsText(file);
-      ev.target.value = '';
     });
 
     document.getElementById('wipe').addEventListener('click', () => {
