@@ -179,6 +179,8 @@
     [/^\/memory\/([\w-]+)$/, renderDetail],
     [/^\/edit(?:\/([\w-]+))?$/, renderEdit],
     [/^\/profile$/, renderProfile],
+    [/^\/timeline$/, renderTimeline],
+    [/^\/book$/, renderBook],
   ];
 
   function route() {
@@ -196,7 +198,8 @@
 
   function markNav(hash) {
     const key = hash.startsWith('/memories') || hash.startsWith('/memory') ? 'memories'
-      : hash.startsWith('/profile') ? 'profile' : 'home';
+      : hash.startsWith('/profile') ? 'profile'
+      : hash.startsWith('/timeline') ? 'timeline' : 'home';
     document.querySelectorAll('[data-nav]').forEach((a) => {
       if (a.dataset.nav === key) a.setAttribute('aria-current', 'page');
       else a.removeAttribute('aria-current');
@@ -238,6 +241,11 @@
         </ul>
         <p class="muted" style="margin-top:10px">回忆提示是固定模板，不是 AI 生成。</p>
       </section>
+
+      <div class="btn-row" style="margin:-6px 0 20px">
+        <a class="btn ghost" href="#/book">生成人生故事书</a>
+        <a class="btn ghost" href="#/timeline">按时间轴回看</a>
+      </div>
 
       <h2>最近记忆</h2>
       ${recent.length ? recent.map(entryCard).join('') : emptyBlock('还没有记忆', '点右下角的 + 写下第一条。')}
@@ -389,8 +397,12 @@
           <input class="input" id="f-tags" value="${esc((draft.tags || []).join(', '))}" placeholder="家庭, 童年, 北京" />
         </div>
         <div class="field">
-          <label class="label" for="f-content">正文</label>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+            <label class="label" for="f-content">正文</label>
+            ${voiceSupported() ? '<button type="button" class="chip" id="voice">语音口述</button>' : ''}
+          </div>
           <textarea class="textarea" id="f-content" placeholder="写下这段记忆…">${esc(draft.content)}</textarea>
+          ${voiceSupported() ? '<p class="muted" style="margin-top:6px">语音识别由浏览器提供，音频可能被发送到浏览器厂商的服务器；介意请手动输入。</p>' : ''}
         </div>
         <div class="field">
           <label class="label" for="f-media">照片（最多 ${MAX_MEDIA} 张，仅存本机）</label>
@@ -404,6 +416,9 @@
       </form>
     `);
     paintMedia();
+
+    const voiceBtn = document.getElementById('voice');
+    if (voiceBtn) voiceBtn.addEventListener('click', startVoice);
 
     document.getElementById('f-media').addEventListener('change', async (ev) => {
       const files = [...ev.target.files].slice(0, MAX_MEDIA - (draft.media || []).length);
@@ -457,6 +472,30 @@
     }));
   }
 
+  function voiceSupported() {
+    return !!(window.SpeechRecognition || window.webkitSpeechRecognition);
+  }
+
+  function startVoice() {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) { toast('当前浏览器不支持语音识别'); return; }
+    const rec = new SR();
+    rec.lang = 'zh-CN';
+    rec.interimResults = false;
+    rec.continuous = false;
+    const btn = document.getElementById('voice');
+    if (btn) btn.textContent = '聆听中…';
+    rec.onresult = (event) => {
+      const text = [...event.results].map((r) => r[0].transcript).join('').trim();
+      if (!text) return;
+      const ta = document.getElementById('f-content');
+      ta.value = ta.value ? ta.value + (ta.value.endsWith('\n') ? '' : '\n') + text : text;
+    };
+    rec.onerror = (event) => toast('语音识别失败：' + (event.error || 'unknown'));
+    rec.onend = () => { if (btn) btn.textContent = '语音口述'; };
+    rec.start();
+  }
+
   function compressImage(file, maxWidth = 1280, quality = 0.82) {
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
@@ -476,6 +515,126 @@
       };
       reader.readAsDataURL(file);
     });
+  }
+
+  function renderTimeline() {
+    const years = {};
+    [...entries].sort((a, b) => (b.date || '').localeCompare(a.date || '')).forEach((e) => {
+      const y = (e.date || '').slice(0, 4) || '未标注';
+      (years[y] = years[y] || []).push(e);
+    });
+    const keys = Object.keys(years).sort((a, b) => b.localeCompare(a));
+    view(`
+      <h1>时间轴</h1>
+      <p class="lead">按年份回看。每年是一条线索，不是一个结论。</p>
+      ${keys.length ? keys.map((y) => `
+        <section class="card">
+          <div class="card-head"><h2 style="margin:0">${esc(y)}</h2><span class="card-sub">${years[y].length} 条</span></div>
+          <ol class="timeline">
+            ${years[y].map((e) => `<li>
+              <a href="#/memory/${esc(e.id)}">
+                <span class="t-date">${fmtDate(e.date)}</span>
+                <span class="t-title">${esc(e.title)}</span>
+                <span class="tag sage">${esc(moodLabel(e.mood))}</span>
+              </a>
+            </li>`).join('')}
+          </ol>
+        </section>`).join('') : emptyBlock('还没有记忆', '写第一条后，时间轴会自动出现。')}
+    `);
+  }
+
+  function groupedByYear() {
+    const groups = {};
+    [...entries].sort((a, b) => (a.date || '').localeCompare(b.date || '')).forEach((e) => {
+      const y = (e.date || '').slice(0, 4) || '未标注';
+      (groups[y] = groups[y] || []).push(e);
+    });
+    return groups;
+  }
+
+  function renderBook() {
+    const groups = groupedByYear();
+    const years = Object.keys(groups).sort();
+    if (!years.length) { view(emptyBlock('故事书是空的', '先写几条记忆，再回来生成。')); return; }
+    const count = entries.reduce((n, e) => n + 1, 0);
+    view(`
+      <div class="book-actions">
+        <p class="muted" style="margin:0 0 8px">预览 · ${count} 段记忆 · ${years.length} 个年份</p>
+        <div class="btn-row" style="margin:0 0 18px">
+          <button class="btn" id="book-print">打印 / 存为 PDF</button>
+          <button class="btn ghost" id="book-html">下载 HTML</button>
+          <button class="btn ghost" id="book-md">下载 Markdown</button>
+        </div>
+      </div>
+      <article class="book" id="book">
+        <header class="book-cover">
+          <p class="eyebrow">MEMOIR · 私人记忆档案</p>
+          <h1>我的人生故事</h1>
+          <p class="muted">${count} 段记忆 · 生成于 ${fmtDate(daysAgo(0))}</p>
+        </header>
+        ${years.map((y) => `
+          <section class="book-year">
+            <h2>${esc(y)}</h2>
+            ${groups[y].map((e) => `
+              <div class="book-entry">
+                <h3>${esc(e.title)}</h3>
+                <p class="muted">${fmtDate(e.date)} · ${esc(moodLabel(e.mood))}${(e.tags || []).length ? ' · ' + (e.tags || []).map(esc).join(' / ') : ''}</p>
+                <div class="prose">${esc(e.content || '')}</div>
+                ${(e.media || []).map((m) => `<img src="${safeDataUrl(m.dataUrl)}" alt="${esc(m.name || '照片')}" loading="lazy" />`).join('')}
+              </div>`).join('')}
+          </section>`).join('')}
+        <footer class="book-foot">由 Memoir 记忆工作台生成 · 数据仅在本机</footer>
+      </article>
+    `);
+
+    document.getElementById('book-print').addEventListener('click', () => window.print());
+    document.getElementById('book-html').addEventListener('click', () => {
+      download('memoir-book-' + daysAgo(0) + '.html', buildBookHtml(), 'text/html');
+      toast('故事书 HTML 已下载');
+    });
+    document.getElementById('book-md').addEventListener('click', () => {
+      download('memoir-book-' + daysAgo(0) + '.md', buildBookMarkdown(), 'text/markdown');
+      toast('故事书 Markdown 已下载');
+    });
+  }
+
+  function bookGroups() {
+    return groupedByYear();
+  }
+
+  function buildBookMarkdown() {
+    const groups = bookGroups();
+    const lines = ['# 我的人生故事', '', `> ${entries.length} 段记忆 · 生成于 ${daysAgo(0)} · Memoir 记忆工作台`, ''];
+    Object.keys(groups).sort().forEach((y) => {
+      lines.push(`## ${y}`, '');
+      groups[y].forEach((e) => {
+        lines.push(`### ${e.title}`, '', `- 日期：${e.date || '未标注'}`, `- 心情：${moodLabel(e.mood)}`, e.tags && e.tags.length ? `- 标签：${e.tags.join(' / ')}` : '', '', e.content || '', '');
+      });
+    });
+    return lines.filter((l) => l !== undefined).join('\n');
+  }
+
+  function buildBookHtml() {
+    const groups = bookGroups();
+    const years = Object.keys(groups).sort();
+    return `<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>我的人生故事 · Memoir</title>
+<style>
+  :root { --ink:#263841; --amber:#B77B50; --sage:#85958A; --mist:#CFC9BE; }
+  body { max-width: 760px; margin: 0 auto; padding: 48px 24px; color: var(--ink); font-family: -apple-system, "PingFang SC", "Noto Serif SC", Georgia, serif; line-height: 1.8; }
+  h1 { font-size: 38px; } h2 { border-bottom: 1px solid var(--mist); padding-bottom: 6px; margin-top: 48px; }
+  h3 { margin-bottom: 2px; } .meta { color: var(--sage); font-size: 13px; margin: 0 0 10px; }
+  .body { white-space: pre-wrap; } img { max-width: 100%; border-radius: 8px; margin: 10px 0; }
+  .cover { text-align: center; padding: 80px 0 60px; border-bottom: 1px solid var(--mist); }
+  .kicker { letter-spacing: .2em; color: var(--amber); font-size: 12px; }
+  .entry { margin-bottom: 36px; page-break-inside: avoid; }
+  footer { margin-top: 60px; color: var(--sage); font-size: 12px; text-align: center; }
+  @media print { body { max-width: none; padding: 0; } .year { page-break-before: always; } }
+</style></head><body>
+<header class="cover"><p class="kicker">MEMOIR · 私人记忆档案</p><h1>我的人生故事</h1><p>${entries.length} 段记忆 · 生成于 ${daysAgo(0)}</p></header>
+${years.map((y) => `<section class="year"><h2>${y}</h2>${groups[y].map((e) => `<article class="entry"><h3>${esc(e.title)}</h3><p class="meta">${fmtDate(e.date)} · ${esc(moodLabel(e.mood))}${(e.tags || []).length ? ' · ' + (e.tags || []).map(esc).join(' / ') : ''}</p><div class="body">${esc(e.content || '')}</div>${(e.media || []).map((m) => `<img src="${safeDataUrl(m.dataUrl)}" alt="${esc(m.name || '照片')}">`).join('')}</article>`).join('')}</section>`).join('')}
+<footer>由 Memoir 记忆工作台生成 · 数据仅在本机</footer></body></html>`;
   }
 
   function renderProfile() {
