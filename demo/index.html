@@ -43,6 +43,19 @@
       <a class="fab" href="#/edit" aria-label="新建记忆 +">+</a>
     </nav>
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+    <dialog id="share-dialog" class="dialog" aria-labelledby="share-dialog-title">
+      <h2 id="share-dialog-title">导出分享包</h2>
+      <p class="muted" id="share-dialog-desc"></p>
+      <div class="field">
+        <label class="label" for="share-passphrase">口令</label>
+        <input class="input" id="share-passphrase" type="password" autocomplete="new-password" placeholder="加密口令；留空则不加密" />
+      </div>
+      <div class="btn-row" style="margin-top:8px">
+        <button type="button" class="btn" id="share-confirm">继续</button>
+        <button type="button" class="btn ghost" id="share-cancel">取消</button>
+      </div>
+    </dialog>
   </div>
 
   <script src="app.js"></script>
