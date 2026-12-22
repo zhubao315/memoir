@@ -8,7 +8,7 @@
 - 零依赖静态检查 `wechat/scripts/check-miniprogram.mjs`：页面齐全、JSON/JS/WXML/WXSS 合法、密钥扫描、发布占位符检查。
 - 发布手册 `wechat/README.md`：前置条件（AppID、备案域名、审核）、上传、回滚。
 - **状态说明**：代码就绪，但未发布上线；发布需要 AppID、上传密钥、已备案 HTTPS 域名与微信人工审核（外部事项）。
-- **Memoir 记忆工作台 Web Demo（`landing/demo/`）**：本地优先 H5（localStorage）——记忆增删改查、搜索/心情/标签筛选、照片压缩存储、JSON 导入导出、深浅色主题、PWA 离线；已部署 GitHub Pages。无需后端即可完整使用。
+- **Memoir 记忆工作台 Web Demo（`landing/demo/`）**：本地优先 H5（localStorage）——记忆增删改查、搜索/心情/标签筛选、照片压缩存储、JSON 导入导出、深浅色主题、PWA 离线；第二轮新增时间轴视图、人生故事书（页内预览 + 打印/存 PDF + HTML/Markdown 导出）与语音口述（Web Speech API，支持时显示并提示音频可能上传至浏览器厂商）。已部署 GitHub Pages。无需后端即可完整使用。
 
 ## 1.0.0 — 2026-11-17 — "Memoir Next" 系统性升级
 
