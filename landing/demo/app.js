@@ -81,7 +81,12 @@
         return seeded;
       }
       const data = JSON.parse(raw);
-      return Array.isArray(data) ? data.filter(isEntry) : [];
+      const list = Array.isArray(data) ? data.filter(isEntry) : [];
+      // Trash retention: deleted entries auto-purge after 30 days.
+      const cutoff = new Date(Date.now() - 30 * 86400000).toISOString();
+      const kept = list.filter((e) => !e.deletedAt || e.deletedAt > cutoff);
+      if (kept.length !== list.length) localStorage.setItem(STORAGE_KEY, JSON.stringify(kept));
+      return kept;
     } catch (e) {
       return [];
     }
@@ -126,14 +131,22 @@
     return d.getFullYear() + '.' + String(d.getMonth() + 1).padStart(2, '0') + '.' + String(d.getDate()).padStart(2, '0');
   }
 
+  function visible() {
+    return entries.filter((e) => !e.deletedAt);
+  }
+
+  function trashEntries() {
+    return entries.filter((e) => e.deletedAt).sort((a, b) => (b.deletedAt || '').localeCompare(a.deletedAt || ''));
+  }
+
   function allTags() {
     const set = new Set();
-    entries.forEach((e) => (e.tags || []).forEach((t) => set.add(t)));
+    visible().forEach((e) => (e.tags || []).forEach((t) => set.add(t)));
     return [...set].sort((a, b) => a.localeCompare(b, 'zh'));
   }
 
   function sorted() {
-    return [...entries].sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+    return [...visible()].sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.updatedAt || '').localeCompare(a.updatedAt || ''));
   }
 
   function get(id) {
@@ -149,8 +162,9 @@
   }
 
   function statCounts() {
-    const media = entries.reduce((n, e) => n + (e.media || []).length, 0);
-    return { entries: entries.length, media, tags: allTags().length };
+    const list = visible();
+    const media = list.reduce((n, e) => n + (e.media || []).length, 0);
+    return { entries: list.length, media, tags: allTags().length, trash: trashEntries().length };
   }
 
   function download(name, text, type) {
@@ -238,10 +252,23 @@
       media: (Array.isArray(e.media) ? e.media : []).filter((m) => m && safeDataUrl(m.dataUrl)).slice(0, MAX_MEDIA),
       createdAt: e.createdAt || new Date().toISOString(),
       updatedAt: e.updatedAt || new Date().toISOString(),
+      deletedAt: typeof e.deletedAt === 'string' ? e.deletedAt : null,
+      history: (Array.isArray(e.history) ? e.history : [])
+        .filter((h) => h && typeof h === 'object')
+        .slice(-5)
+        .map((h) => ({
+          at: String(h.at || ''),
+          title: String(h.title || ''),
+          content: String(h.content || ''),
+          date: String(h.date || ''),
+          mood: MOODS.some((m) => m[0] === h.mood) ? h.mood : 'neutral',
+          tags: Array.isArray(h.tags) ? h.tags.map(String) : [],
+        })),
     };
   }
 
-  function mergeEntries(incoming) {
+  function mergeEntries(incoming, opts) {
+    const restore = !!(opts && opts.restoreDeleted);
     const byId = new Map(entries.map((e) => [e.id, e]));
     const byKey = new Map(entries.map((e) => [e.title + '|' + e.date, e]));
     let added = 0, updated = 0, same = 0;
@@ -254,8 +281,13 @@
         byKey.set(e.title + '|' + e.date, e);
         added += 1;
       } else if ((e.updatedAt || '') > (hit.updatedAt || '')) {
+        e.id = hit.id;
+        if (restore) e.deletedAt = null;
         byId.set(hit.id, e);
         byKey.set(e.title + '|' + e.date, e);
+        updated += 1;
+      } else if (restore && hit.deletedAt) {
+        hit.deletedAt = null;
         updated += 1;
       } else {
         same += 1;
@@ -264,10 +296,10 @@
     return { list: [...byId.values()], added, updated, same };
   }
 
-  function finalizeImport(list) {
+  function finalizeImport(list, opts) {
     const valid = (Array.isArray(list) ? list : []).filter((e) => e && typeof e === 'object' && typeof e.title === 'string');
     if (!valid.length) { toast('没有可导入的记忆'); return; }
-    const merged = mergeEntries(valid);
+    const merged = mergeEntries(valid, opts);
     if (!confirm(`新增 ${merged.added} 条，更新 ${merged.updated} 条，跳过 ${merged.same} 条。合并到当前数据？`)) return;
     if (save(merged.list)) {
       toast('已合并');
@@ -308,6 +340,7 @@
     [/^\/profile$/, renderProfile],
     [/^\/timeline$/, renderTimeline],
     [/^\/book$/, renderBook],
+    [/^\/trash$/, renderTrash],
   ];
 
   function route() {
@@ -326,7 +359,8 @@
   function markNav(hash) {
     const key = hash.startsWith('/memories') || hash.startsWith('/memory') ? 'memories'
       : hash.startsWith('/profile') ? 'profile'
-      : hash.startsWith('/timeline') ? 'timeline' : 'home';
+      : hash.startsWith('/timeline') ? 'timeline'
+      : hash.startsWith('/trash') ? 'profile' : 'home';
     document.querySelectorAll('[data-nav]').forEach((a) => {
       if (a.dataset.nav === key) a.setAttribute('aria-current', 'page');
       else a.removeAttribute('aria-current');
@@ -468,8 +502,11 @@
   function renderDetail(id) {
     const e = get(id);
     if (!e) { view(emptyBlock('记忆不存在', '它可能已被删除。') + '<p style="text-align:center"><a href="#/memories">返回列表</a></p>'); return; }
+    const deleted = !!e.deletedAt;
+    const history = e.history || [];
     view(`
       <p class="muted"><a href="#/memories">← 返回记忆</a></p>
+      ${deleted ? `<div class="notice">这条记忆在回收站中（${fmtDate((e.deletedAt || '').slice(0, 10))} 删除）。</div>` : ''}
       <article class="card">
         <div class="card-head"><h1 style="margin:0">${esc(e.title)}</h1></div>
         <div class="detail-meta">
@@ -478,20 +515,130 @@
           ${(e.tags || []).map((t) => `<span class="tag">${esc(t)}</span>`).join('')}
         </div>
         <div class="prose">${esc(e.content || '（无正文）')}</div>
-        ${(e.media || []).length ? `<div class="gallery">${e.media.map((m) => `
-          <figure><img src="${safeDataUrl(m.dataUrl)}" alt="${esc(m.name || '记忆照片')}" loading="lazy" />
+        ${(e.media || []).length ? `<div class="gallery">${e.media.map((m, i) => `
+          <figure><button type="button" class="photo-btn" data-photo="${i}" aria-label="查看大图：${esc(m.name || '照片')}">
+            <img src="${safeDataUrl(m.dataUrl)}" alt="${esc(m.name || '记忆照片')}" loading="lazy" /></button>
           <figcaption>${esc(m.name || '照片')}</figcaption></figure>`).join('')}</div>` : ''}
+
+        ${history.length ? `<details class="history">
+          <summary>历史版本（${history.length}）</summary>
+          <ul>${history.slice().reverse().map((h, i) => `<li>
+            <span class="muted">${esc((h.at || '').slice(0, 10))}</span> ${esc(h.title)}
+            <button type="button" class="chip" data-restore-version="${history.length - 1 - i}">恢复</button>
+          </li>`).join('')}</ul>
+          <p class="muted">历史版本只含文字与元数据，不含照片。</p>
+        </details>` : ''}
+
         <div class="btn-row">
-          <a class="btn ghost" href="#/edit/${esc(e.id)}">编辑</a>
-          <button class="btn danger" id="delete-entry">删除</button>
+          ${deleted
+            ? '<button class="btn" id="restore-entry">恢复记忆</button><button class="btn danger" id="purge-entry">彻底删除</button>'
+            : `<a class="btn ghost" href="#/edit/${esc(e.id)}">编辑</a><button class="btn danger" id="delete-entry">删除</button>`}
         </div>
       </article>
+      <div id="lightbox" class="lightbox" hidden>
+        <button type="button" class="lightbox-close" aria-label="关闭大图">×</button>
+        <img alt="" />
+      </div>
     `);
-    document.getElementById('delete-entry').addEventListener('click', () => {
-      if (!confirm('删除后不可恢复，确定吗？')) return;
+
+    const restCmd = () => {
+      e.deletedAt = null;
+      e.updatedAt = new Date().toISOString();
+      save(entries.map((x) => (x.id === e.id ? e : x)));
+      toast('已恢复');
+      route();
+    };
+    const restoreBtn = document.getElementById('restore-entry');
+    if (restoreBtn) restoreBtn.addEventListener('click', restCmd);
+
+    const purgeBtn = document.getElementById('purge-entry');
+    if (purgeBtn) purgeBtn.addEventListener('click', () => {
+      if (!confirm('彻底删除后不可恢复，确定吗？')) return;
       save(entries.filter((x) => x.id !== e.id));
-      toast('已删除');
+      toast('已彻底删除');
+      location.hash = '#/trash';
+    });
+
+    const delBtn = document.getElementById('delete-entry');
+    if (delBtn) delBtn.addEventListener('click', () => {
+      e.deletedAt = new Date().toISOString();
+      save(entries.map((x) => (x.id === e.id ? e : x)));
+      toast('已移入回收站（30 天内可恢复）');
       location.hash = '#/memories';
+    });
+
+    document.querySelectorAll('[data-restore-version]').forEach((btn) => btn.addEventListener('click', () => {
+      const idx = Number(btn.dataset.restoreVersion);
+      const h = history[idx];
+      if (!h) return;
+      if (!confirm('恢复此版本？当前内容会存入历史版本。')) return;
+      const cur = { at: e.updatedAt, title: e.title, content: e.content, date: e.date, mood: e.mood, tags: e.tags };
+      const next = {
+        ...e, title: h.title, content: h.content, date: h.date, mood: h.mood, tags: h.tags,
+        updatedAt: new Date().toISOString(),
+        history: [...history, cur].slice(-5),
+      };
+      save(entries.map((x) => (x.id === e.id ? next : x)));
+      toast('已恢复该版本');
+      route();
+    }));
+
+    const lightbox = document.getElementById('lightbox');
+    const lightboxImg = lightbox.querySelector('img');
+    const closeLightbox = () => { lightbox.hidden = true; lightboxImg.removeAttribute('src'); };
+    document.querySelectorAll('[data-photo]').forEach((btn) => btn.addEventListener('click', () => {
+      const item = (e.media || [])[Number(btn.dataset.photo)];
+      if (!item) return;
+      lightboxImg.src = safeDataUrl(item.dataUrl);
+      lightboxImg.alt = item.name || '记忆照片';
+      lightbox.hidden = false;
+      lightbox.querySelector('.lightbox-close').focus();
+    }));
+    lightbox.querySelector('.lightbox-close').addEventListener('click', closeLightbox);
+    lightbox.addEventListener('click', (ev) => { if (ev.target === lightbox) closeLightbox(); });
+    document.addEventListener('keydown', function onKey(ev) {
+      if (ev.key === 'Escape' && !lightbox.hidden) { closeLightbox(); }
+      if (lightbox.hidden) document.removeEventListener('keydown', onKey);
+    });
+  }
+
+  function renderTrash() {
+    const list = trashEntries();
+    view(`
+      <p class="muted"><a href="#/profile">← 返回我的</a></p>
+      <h1>回收站</h1>
+      <p class="lead">删除的记忆保留 30 天，之后自动清除。</p>
+      ${list.length ? list.map((e) => `
+        <div class="card">
+          <div class="card-head"><span class="card-title">${esc(e.title)}</span><span class="card-sub">${fmtDate((e.deletedAt || '').slice(0, 10))} 删除</span></div>
+          <div class="btn-row" style="margin-top:10px">
+            <button type="button" class="btn ghost small" data-restore="${esc(e.id)}">恢复</button>
+            <button type="button" class="btn danger small" data-purge="${esc(e.id)}">彻底删除</button>
+          </div>
+        </div>`).join('') + '<button class="btn danger" id="empty-trash" style="margin-top:8px">清空回收站</button>'
+        : emptyBlock('回收站是空的', '删除的记忆会出现在这里，可恢复。')}
+    `);
+    document.querySelectorAll('[data-restore]').forEach((b) => b.addEventListener('click', () => {
+      const item = get(b.dataset.restore);
+      if (!item) return;
+      item.deletedAt = null;
+      item.updatedAt = new Date().toISOString();
+      save(entries.map((x) => (x.id === item.id ? item : x)));
+      toast('已恢复');
+      renderTrash();
+    }));
+    document.querySelectorAll('[data-purge]').forEach((b) => b.addEventListener('click', () => {
+      if (!confirm('彻底删除后不可恢复，确定吗？')) return;
+      save(entries.filter((x) => x.id !== b.dataset.purge));
+      toast('已彻底删除');
+      renderTrash();
+    }));
+    const empty = document.getElementById('empty-trash');
+    if (empty) empty.addEventListener('click', () => {
+      if (!confirm(`彻底删除回收站中的 ${list.length} 条记忆？`)) return;
+      save(entries.filter((x) => !x.deletedAt));
+      toast('回收站已清空');
+      renderTrash();
     });
   }
 
@@ -576,6 +723,12 @@
         tags: document.getElementById('f-tags').value.split(',').map((t) => t.trim()).filter(Boolean),
         updatedAt: new Date().toISOString(),
       };
+      if (existing) {
+        next.history = [
+          ...(existing.history || []),
+          { at: existing.updatedAt, title: existing.title, content: existing.content, date: existing.date, mood: existing.mood, tags: existing.tags },
+        ].slice(-5);
+      }
       const list = existing ? entries.map((x) => (x.id === next.id ? next : x)) : [next, ...entries];
       if (!save(list)) return;
       toast('已保存');
@@ -685,7 +838,7 @@
 
   function groupedByYear() {
     const groups = {};
-    [...entries].sort((a, b) => (a.date || '').localeCompare(b.date || '')).forEach((e) => {
+    [...visible()].sort((a, b) => (a.date || '').localeCompare(b.date || '')).forEach((e) => {
       const y = (e.date || '').slice(0, 4) || '未标注';
       (groups[y] = groups[y] || []).push(e);
     });
@@ -813,7 +966,12 @@ ${years.map((y) => `<section class="year"><h2>${y}</h2>${groups[y].map((e) => `<
           <dt>照片</dt><dd>${s.media} 张</dd>
           <dt>标签</dt><dd>${s.tags} 个</dd>
           <dt>占用</dt><dd>${storageKB()} KB（localStorage）</dd>
+          <dt>回收站</dt><dd>${s.trash} 条（30 天自动清除）</dd>
         </dl>
+        <div class="meter" role="img" aria-label="本地存储占用 ${storageKB()} KB，建议上限 5,000 KB">
+          <span style="width:${Math.min(100, Math.round((storageKB() / 5000) * 100))}%"></span>
+        </div>
+        <p class="muted" style="margin-top:6px">浏览器存储有限，建议保持在 5,000 KB 以下；照片最占空间。</p>
       </section>
 
       <section class="card">
@@ -830,6 +988,7 @@ ${years.map((y) => `<section class="year"><h2>${y}</h2>${groups[y].map((e) => `<
           <button class="btn ghost" id="export-share">导出分享包${canEncrypt ? '（可加密）' : ''}</button>
           <label class="btn ghost" for="import" style="cursor:pointer">导入备份 / 分享包</label>
           <input id="import" type="file" accept="application/json,.json" hidden />
+          <button class="btn ghost" id="open-trash">回收站（${s.trash}）</button>
           <button class="btn danger" id="wipe">清空全部</button>
         </div>
       </section>
@@ -855,7 +1014,12 @@ ${years.map((y) => `<section class="year"><h2>${y}</h2>${groups[y].map((e) => `<
 
     document.getElementById('export-share').addEventListener('click', () => {
       openShareDialog('export', async (pass) => {
-        const payload = { type: 'memoir-share', version: 1, exportedAt: new Date().toISOString(), entries };
+        const shareable = entries.filter((e) => !e.deletedAt).map((e) => {
+          const copy = { ...e };
+          delete copy.history;
+          return copy;
+        });
+        const payload = { type: 'memoir-share', version: 1, exportedAt: new Date().toISOString(), entries: shareable };
         try {
           const out = pass ? await encryptShare(payload, pass) : payload;
           download('memoir-share-' + daysAgo(0) + '.json', JSON.stringify(out, null, 2));
@@ -878,7 +1042,7 @@ ${years.map((y) => `<section class="year"><h2>${y}</h2>${groups[y].map((e) => `<
             openShareDialog('import', async (pass) => {
               try {
                 const plain = await decryptShare(data, pass);
-                finalizeImport(plain.entries);
+                finalizeImport(plain.entries, { restoreDeleted: plain.type === 'memoir-share' });
               } catch (err) {
                 toast('解密失败：口令错误或文件损坏');
               }
@@ -887,13 +1051,15 @@ ${years.map((y) => `<section class="year"><h2>${y}</h2>${groups[y].map((e) => `<
           }
           const list = Array.isArray(data) ? data : Array.isArray(data.entries) ? data.entries : null;
           if (!list) throw new Error('格式不正确：需要记忆数组或分享包');
-          finalizeImport(list);
+          finalizeImport(list, { restoreDeleted: data.type === 'memoir-share' });
         } catch (err) {
           toast('导入失败：' + err.message);
         }
       };
       reader.readAsText(file);
     });
+
+    document.getElementById('open-trash').addEventListener('click', () => { location.hash = '#/trash'; });
 
     document.getElementById('wipe').addEventListener('click', () => {
       if (!confirm('清空后无法恢复（除非你有备份）。确定吗？')) return;
