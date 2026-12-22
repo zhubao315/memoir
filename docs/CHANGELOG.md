@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### 新增
+- **微信小程序 MVP（`wechat/`）**：原生小程序 7 页（登录/注册、首页统计、记忆列表与搜索、详情、新建/编辑、图片媒体鉴权显示、个人页与隐私说明）；请求封装含 token 刷新、上传与鉴权下载。
+- 上传流水线：`miniprogram-ci` 脚本（upload/preview）与 `.github/workflows/wechat-miniprogram.yml`（手动触发，需 `WECHAT_APPID` / `WECHAT_PRIVATE_KEY` secrets）。
+- 零依赖静态检查 `wechat/scripts/check-miniprogram.mjs`：页面齐全、JSON/JS/WXML/WXSS 合法、密钥扫描、发布占位符检查。
+- 发布手册 `wechat/README.md`：前置条件（AppID、备案域名、审核）、上传、回滚。
+- **状态说明**：代码就绪，但未发布上线；发布需要 AppID、上传密钥、已备案 HTTPS 域名与微信人工审核（外部事项）。
+
 ## 1.0.0 — 2026-11-17 — "Memoir Next" 系统性升级
 
 ### 新增

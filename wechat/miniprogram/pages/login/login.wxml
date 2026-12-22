@@ -1,0 +1,39 @@
+<view class="container">
+  <view class="brand">
+    <view class="brand-mark">MEMOIR</view>
+    <view class="brand-sub">Quiet Heritage · 静谧传承</view>
+  </view>
+
+  <view class="card">
+    <view class="row between">
+      <view class="card-title">{{mode === 'login' ? '登录' : '注册'}}</view>
+      <view class="muted" bindtap="toggleMode">{{mode === 'login' ? '没有账号？注册' : '已有账号？登录'}}</view>
+    </view>
+
+    <view class="field">
+      <text class="label">用户名</text>
+      <input class="input" model:value="{{username}}" placeholder="your name" />
+    </view>
+    <view class="field" wx:if="{{mode === 'register'}}">
+      <text class="label">邮箱</text>
+      <input class="input" model:value="{{email}}" placeholder="you@example.com" />
+    </view>
+    <view class="field">
+      <text class="label">密码</text>
+      <input class="input" password model:value="{{password}}" placeholder="••••••••" />
+    </view>
+
+    <button class="btn" bindtap="submit" disabled="{{loading}}">
+      {{loading ? '请稍候…' : (mode === 'login' ? '登录' : '创建账号')}}
+    </button>
+    <view class="muted" style="margin-top:20rpx;text-align:center" bindtap="openPrivacy">隐私政策</view>
+  </view>
+
+  <view class="card">
+    <view class="row between">
+      <text class="muted">服务器</text>
+      <text class="muted">{{apiBase}}</text>
+    </view>
+    <button class="btn btn-ghost" bindtap="setApiBase">设置服务器地址（开发用）</button>
+  </view>
+</view>

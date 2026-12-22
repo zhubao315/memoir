@@ -1,0 +1,23 @@
+<view class="container">
+  <view class="field">
+    <input class="input" model:value="{{q}}" placeholder="搜索标题、正文或标签…" bindinput="applyFilter" />
+  </view>
+
+  <view wx:if="{{loading}}" class="empty">加载中…</view>
+  <view wx:elif="{{!filtered.length}}" class="empty">{{q ? '没有匹配的记忆' : '还没有记忆，点右下角 + 开始。'}}</view>
+  <view wx:else>
+    <view wx:for="{{filtered}}" wx:key="id" class="card" data-id="{{item.id}}" bindtap="open">
+      <view class="row between">
+        <text class="card-title">{{item.title}}</text>
+        <text class="muted">{{item.date}}</text>
+      </view>
+      <view class="muted" style="margin-top:8rpx">{{item.preview}}</view>
+      <view style="margin-top:8rpx">
+        <text wx:for="{{item.tags}}" wx:for-item="tag" wx:key="*this" class="tag">{{tag}}</text>
+        <text class="tag" wx:if="{{item.media_count}}">媒体 {{item.media_count}}</text>
+      </view>
+    </view>
+  </view>
+
+  <view class="fab" bindtap="create" aria-label="新建记忆">+</view>
+</view>

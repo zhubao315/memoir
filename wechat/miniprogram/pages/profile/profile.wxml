@@ -1,0 +1,23 @@
+<view class="container">
+  <view class="brand" style="padding:24rpx 0 16rpx">
+    <view class="brand-mark" style="font-size:44rpx">{{user.username || 'MEMOIR'}}</view>
+    <view class="brand-sub">{{user.email || 'Quiet Heritage'}}</view>
+  </view>
+
+  <view class="card">
+    <view class="row between">
+      <text class="card-title">我的档案</text>
+      <text class="muted">已登录</text>
+    </view>
+    <view class="divider"></view>
+    <view class="row between" bindtap="openPrivacy">
+      <text>隐私政策</text><text class="muted">→</text>
+    </view>
+    <view class="row between" style="margin-top:20rpx" bindtap="openAbout">
+      <text>关于 Memoir</text><text class="muted">→</text>
+    </view>
+  </view>
+
+  <button class="btn btn-ghost" bindtap="logout">退出登录</button>
+  <view class="muted" style="text-align:center;margin-top:24rpx">Memoir 小程序 0.1.0 · 数据保存在你自己的 Memoir 服务器</view>
+</view>

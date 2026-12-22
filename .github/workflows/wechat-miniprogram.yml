@@ -1,0 +1,59 @@
+name: WeChat Mini Program
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "版本号，例如 0.1.0"
+        required: true
+        default: "0.1.0"
+      desc:
+        description: "版本说明（审核后台可见）"
+        required: false
+        default: "Memoir mini program MVP"
+
+permissions:
+  contents: read
+
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: wechat
+    env:
+      WECHAT_APPID: ${{ secrets.WECHAT_APPID }}
+      WECHAT_PRIVATE_KEY_SECRET: ${{ secrets.WECHAT_PRIVATE_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: wechat/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Static checks
+        run: node scripts/check-miniprogram.mjs
+
+      - name: Write upload key
+        if: env.WECHAT_APPID != '' && env.WECHAT_PRIVATE_KEY_SECRET != ''
+        run: |
+          printf '%s' "$WECHAT_PRIVATE_KEY_SECRET" > "$RUNNER_TEMP/wechat-private.key"
+          chmod 600 "$RUNNER_TEMP/wechat-private.key"
+
+      - name: Upload version
+        if: env.WECHAT_APPID != '' && env.WECHAT_PRIVATE_KEY_SECRET != ''
+        run: node scripts/upload.mjs
+        env:
+          WECHAT_PRIVATE_KEY: ${{ runner.temp }}/wechat-private.key
+          WECHAT_VERSION: ${{ inputs.version }}
+          WECHAT_DESC: ${{ inputs.desc }}
+
+      - name: Missing credentials notice
+        if: env.WECHAT_APPID == '' || env.WECHAT_PRIVATE_KEY_SECRET == ''
+        run: |
+          echo "::warning::WECHAT_APPID / WECHAT_PRIVATE_KEY secrets are not configured; static checks ran, upload skipped."
+          echo "Add them in Settings -> Secrets and variables -> Actions, then re-run."

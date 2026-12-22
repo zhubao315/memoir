@@ -1,0 +1,32 @@
+<view class="container">
+  <view class="field">
+    <text class="label">标题</text>
+    <input class="input" model:value="{{title}}" placeholder="这段记忆的名字" />
+  </view>
+
+  <view class="field">
+    <text class="label">日期</text>
+    <picker mode="date" value="{{entryDate}}" bindchange="onDate">
+      <view class="picker-value">{{entryDate}}</view>
+    </picker>
+  </view>
+
+  <view class="field">
+    <text class="label">心情</text>
+    <picker range="{{moodLabels}}" value="{{moodIndex}}" bindchange="onMood">
+      <view class="picker-value">{{moodLabels[moodIndex]}}</view>
+    </picker>
+  </view>
+
+  <view class="field">
+    <text class="label">正文</text>
+    <textarea class="textarea" model:value="{{content}}" placeholder="写下这段记忆…" auto-height="{{false}}" />
+  </view>
+
+  <view class="field">
+    <text class="label">标签（逗号分隔）</text>
+    <input class="input" model:value="{{tagsText}}" placeholder="童年, 父亲, 北京" />
+  </view>
+
+  <button class="btn" bindtap="save" disabled="{{saving}}">{{saving ? '保存中…' : '保存'}}</button>
+</view>

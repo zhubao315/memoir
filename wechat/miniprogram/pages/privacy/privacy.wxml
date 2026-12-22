@@ -1,0 +1,15 @@
+<view class="container">
+  <view class="card">
+    <view class="card-title">Memoir 小程序隐私说明（模板）</view>
+    <view class="muted" style="margin-top:8rpx">最后更新 2026-12-22 · 正式发布前须由运营者按实际部署审阅并替换</view>
+    <view class="divider"></view>
+    <view style="margin-bottom:16rpx"><text style="font-weight:600">我们收集什么</text></view>
+    <view class="muted">账号信息（用户名、邮箱）、你主动写入的记忆内容与上传的媒体，以及登录令牌（仅保存在本机 storage）。</view>
+    <view style="margin:24rpx 0 16rpx"><text style="font-weight:600">保存到哪里</text></view>
+    <view class="muted">数据发送到你配置的 Memoir 服务器。开发者不运营中央数据服务器，也不出售你的数据。</view>
+    <view style="margin:24rpx 0 16rpx"><text style="font-weight:600">你的权利</text></view>
+    <view class="muted">你可以在「记忆详情」中删除单条记忆，或在服务器上删除账号数据。退出登录会清除本机令牌。</view>
+    <view style="margin:24rpx 0 16rpx"><text style="font-weight:600">第三方</text></view>
+    <view class="muted">除微信小程序运行环境与你的 Memoir 服务器外，本小程序不接入广告或分析 SDK。</view>
+  </view>
+</view>

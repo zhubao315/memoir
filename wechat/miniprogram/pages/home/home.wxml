@@ -1,0 +1,35 @@
+<view class="container">
+  <view class="brand" style="padding:24rpx 0 16rpx">
+    <view class="brand-mark" style="font-size:44rpx">MEMOIR</view>
+    <view class="brand-sub">Your Life. Your Stories. Your Legacy.</view>
+  </view>
+
+  <view class="card">
+    <view class="card-title">你好，{{user.username || '朋友'}}</view>
+    <view class="muted">今天想记下什么？</view>
+    <view class="stat-grid" style="margin-top:24rpx">
+      <view class="stat"><view class="stat-num">{{stats.total_entries || 0}}</view><view class="stat-label">记忆</view></view>
+      <view class="stat"><view class="stat-num">{{stats.total_media || 0}}</view><view class="stat-label">媒体</view></view>
+      <view class="stat"><view class="stat-num">{{stats.total_tags || 0}}</view><view class="stat-label">标签</view></view>
+    </view>
+    <button class="btn" bindtap="createMemory">写一条记忆</button>
+  </view>
+
+  <view class="card">
+    <view class="row between">
+      <view class="card-title">最近记忆</view>
+      <view class="muted" bindtap="openAll">全部 →</view>
+    </view>
+    <view wx:if="{{loading}}" class="empty">加载中…</view>
+    <view wx:elif="{{!recent.length}}" class="empty">还没有记忆，从第一条开始。</view>
+    <view wx:else>
+      <view wx:for="{{recent}}" wx:key="id" class="list-item" data-id="{{item.id}}" bindtap="openMemory">
+        <view class="row between">
+          <text class="ink" style="font-weight:500">{{item.title}}</text>
+          <text class="muted">{{item.date}}</text>
+        </view>
+        <view class="muted" style="margin-top:6rpx">{{item.preview}}</view>
+      </view>
+    </view>
+  </view>
+</view>

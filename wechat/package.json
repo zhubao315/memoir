@@ -1,0 +1,15 @@
+{
+  "name": "memoir-wechat",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "node scripts/check-miniprogram.mjs",
+    "check:release": "node scripts/check-miniprogram.mjs --release",
+    "upload": "node scripts/upload.mjs",
+    "preview": "node scripts/upload.mjs --preview"
+  },
+  "devDependencies": {
+    "miniprogram-ci": "^2.1.0"
+  }
+}

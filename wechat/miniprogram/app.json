@@ -1,0 +1,32 @@
+{
+  "pages": [
+    "pages/home/home",
+    "pages/memories/memories",
+    "pages/profile/profile",
+    "pages/login/login",
+    "pages/memory-detail/memory-detail",
+    "pages/memory-edit/memory-edit",
+    "pages/privacy/privacy"
+  ],
+  "window": {
+    "navigationBarBackgroundColor": "#192A33",
+    "navigationBarTextStyle": "white",
+    "navigationBarTitleText": "Memoir",
+    "backgroundColor": "#F5F0E7",
+    "backgroundTextStyle": "dark"
+  },
+  "tabBar": {
+    "color": "#85958A",
+    "selectedColor": "#B77B50",
+    "backgroundColor": "#F5F0E7",
+    "borderStyle": "black",
+    "list": [
+      { "pagePath": "pages/home/home", "text": "首页" },
+      { "pagePath": "pages/memories/memories", "text": "记忆" },
+      { "pagePath": "pages/profile/profile", "text": "我的" }
+    ]
+  },
+  "style": "v2",
+  "sitemapLocation": "sitemap.json",
+  "lazyCodeLoading": "requiredComponents"
+}

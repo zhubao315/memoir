@@ -145,6 +145,16 @@ docker compose exec api alembic upgrade head
 
 ---
 
+## 📱 微信小程序（MVP）
+
+原生小程序位于 [`wechat/`](wechat/)，覆盖登录/注册、首页统计、记忆列表与搜索、详情、新建/编辑、图片媒体与个人页。
+
+- 运行与发布手册：[`wechat/README.md`](wechat/README.md)
+- 上传流水线：`.github/workflows/wechat-miniprogram.yml`（需要 `WECHAT_APPID` + `WECHAT_PRIVATE_KEY` secrets）
+- **状态：代码就绪，未发布**。上线还需 AppID、上传密钥、已备案的 HTTPS 后端域名与微信审核；详见手册第 4 节。
+
+---
+
 ## 📖 文档
 
 - [部署指南](docs/DEPLOYMENT.md)
