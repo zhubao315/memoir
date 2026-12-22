@@ -152,6 +152,7 @@ docker compose exec api alembic upgrade head
 - 运行与发布手册：[`wechat/README.md`](wechat/README.md)
 - 上传流水线：`.github/workflows/wechat-miniprogram.yml`（需要 `WECHAT_APPID` + `WECHAT_PRIVATE_KEY` secrets）
 - **状态：代码就绪，未发布**。上线还需 AppID、上传密钥、已备案的 HTTPS 后端域名与微信审核；详见手册第 4 节。
+- **可运行的 Web 版**（本地优先、无需后端）：[`landing/demo/`](landing/demo/) → <https://zhubao315.github.io/memoir/demo/>
 
 ---
 

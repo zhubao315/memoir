@@ -1,0 +1,14 @@
+{
+  "name": "Memoir 记忆工作台",
+  "short_name": "Memoir",
+  "description": "本地优先的个人记忆、人生故事与数字传承体验。数据只保存在你的浏览器。",
+  "lang": "zh-CN",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#F5F0E7",
+  "theme_color": "#192A33",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

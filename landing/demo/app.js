@@ -1,0 +1,574 @@
+/* Memoir 记忆工作台 · Web Demo
+ * Local-first: all data lives in this browser's localStorage. No server, no tracking.
+ */
+(function () {
+  'use strict';
+
+  // ---------------------------------------------------------------- constants
+  const STORAGE_KEY = 'memoir_demo_v1';
+  const THEME_KEY = 'memoir_demo_theme';
+  const MOODS = [
+    ['neutral', '平静'],
+    ['joyful', '喜悦'],
+    ['grateful', '感恩'],
+    ['reflective', '沉思'],
+    ['nostalgic', '怀念'],
+  ];
+  const MAX_MEDIA = 4;
+
+  // ---------------------------------------------------------------- state
+  const ui = { q: '', mood: '', tag: '' };
+  let draft = null;
+
+  function uid() {
+    return 'm-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7);
+  }
+
+  function daysAgo(n) {
+    const d = new Date();
+    d.setDate(d.getDate() - n);
+    return d.toISOString().slice(0, 10);
+  }
+
+  function seedEntries() {
+    return [
+      {
+        id: uid(),
+        title: '第一次带父亲去看海',
+        content:
+          '那年夏天，父亲第一次坐长途车。他一路没说话，到了海边却站了很久。\n\n回来的路上他说：「原来海是这个声音。」我后来每次听到浪声都会想起这句话。',
+        date: daysAgo(2),
+        mood: 'nostalgic',
+        tags: ['父亲', '旅行', '童年'],
+        media: [],
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      },
+      {
+        id: uid(),
+        title: '外婆的厨房',
+        content:
+          '灶台总是热的。她做红烧肉时会把糖先炒化，说「颜色是等出来的，不是加出来的」。\n\n我一直没学会她的火候，但记得厨房里永远有一盏小灯。',
+        date: '2012-01-20',
+        mood: 'grateful',
+        tags: ['外婆', '家庭', '味觉'],
+        media: [],
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      },
+      {
+        id: uid(),
+        title: '一次失败的项目复盘',
+        content:
+          '我们花了三个月做的东西，上线一周就停了。现在看，问题不在技术，而在于我们从没问过：谁真的需要它。\n\n这次之后我给自己定了一条规矩：先找到愿意为它付时间的人，再写第一行代码。',
+        date: '2024-06-30',
+        mood: 'reflective',
+        tags: ['工作', '复盘', '成长'],
+        media: [],
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      },
+    ];
+  }
+
+  function load() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) {
+        const seeded = seedEntries();
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(seeded));
+        return seeded;
+      }
+      const data = JSON.parse(raw);
+      return Array.isArray(data) ? data.filter(isEntry) : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function isEntry(e) {
+    return e && typeof e === 'object' && typeof e.title === 'string' && typeof e.id === 'string';
+  }
+
+  let entries = load();
+
+  function save(next) {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+      entries = next;
+      return true;
+    } catch (e) {
+      toast('保存失败：浏览器存储空间不足（可删除旧照片或导出备份后清理）');
+      return false;
+    }
+  }
+
+  // ---------------------------------------------------------------- helpers
+  function esc(value) {
+    return String(value == null ? '' : value)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function moodLabel(key) {
+    const hit = MOODS.find((m) => m[0] === key);
+    return hit ? hit[1] : '未标注';
+  }
+
+  function fmtDate(value) {
+    if (!value) return '';
+    const d = new Date(value + 'T00:00:00');
+    if (Number.isNaN(d.getTime())) return value;
+    return d.getFullYear() + '.' + String(d.getMonth() + 1).padStart(2, '0') + '.' + String(d.getDate()).padStart(2, '0');
+  }
+
+  function allTags() {
+    const set = new Set();
+    entries.forEach((e) => (e.tags || []).forEach((t) => set.add(t)));
+    return [...set].sort((a, b) => a.localeCompare(b, 'zh'));
+  }
+
+  function sorted() {
+    return [...entries].sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+  }
+
+  function get(id) {
+    return entries.find((e) => e.id === id) || null;
+  }
+
+  function toast(message) {
+    const el = document.getElementById('toast');
+    el.textContent = message;
+    el.classList.add('show');
+    clearTimeout(toast._t);
+    toast._t = setTimeout(() => el.classList.remove('show'), 2600);
+  }
+
+  function statCounts() {
+    const media = entries.reduce((n, e) => n + (e.media || []).length, 0);
+    return { entries: entries.length, media, tags: allTags().length };
+  }
+
+  function download(name, text, type) {
+    const blob = new Blob([text], { type: type || 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function storageKB() {
+    return Math.round(new Blob([JSON.stringify(entries)]).size / 1024);
+  }
+
+  function safeDataUrl(value) {
+    return typeof value === 'string' && /^data:image\/(png|jpe?g|webp|gif);base64,/i.test(value) ? value : '';
+  }
+
+  // ---------------------------------------------------------------- routing
+  const routes = [
+    [/^\/$/, renderHome],
+    [/^\/memories$/, renderMemories],
+    [/^\/memory\/([\w-]+)$/, renderDetail],
+    [/^\/edit(?:\/([\w-]+))?$/, renderEdit],
+    [/^\/profile$/, renderProfile],
+  ];
+
+  function route() {
+    const hash = location.hash.replace(/^#/, '') || '/';
+    for (const [re, fn] of routes) {
+      const m = hash.match(re);
+      if (m) {
+        fn(...m.slice(1));
+        markNav(hash);
+        return;
+      }
+    }
+    location.replace('#/');
+  }
+
+  function markNav(hash) {
+    const key = hash.startsWith('/memories') || hash.startsWith('/memory') ? 'memories'
+      : hash.startsWith('/profile') ? 'profile' : 'home';
+    document.querySelectorAll('[data-nav]').forEach((a) => {
+      if (a.dataset.nav === key) a.setAttribute('aria-current', 'page');
+      else a.removeAttribute('aria-current');
+    });
+  }
+
+  function view(html) {
+    const el = document.getElementById('view');
+    el.innerHTML = html;
+    el.focus({ preventScroll: true });
+    window.scrollTo({ top: 0, behavior: 'instant' in window ? 'instant' : 'auto' });
+  }
+
+  // ---------------------------------------------------------------- views
+  function renderHome() {
+    const s = statCounts();
+    const recent = sorted().slice(0, 3);
+    view(`
+      <section class="hero">
+        <p class="eyebrow">Memoir · Local-first</p>
+        <h1>把零散的记忆，连成一个人生。</h1>
+        <p class="lead">这是 Memoir 的本地优先 Web 版：无需服务器，数据只保存在你的浏览器。可以写、搜、贴照片、导出备份，也可以离线使用。</p>
+      </section>
+
+      <div class="stats" role="group" aria-label="统计">
+        <div class="stat"><b>${s.entries}</b><span>记忆</span></div>
+        <div class="stat"><b>${s.media}</b><span>照片</span></div>
+        <div class="stat"><b>${s.tags}</b><span>标签</span></div>
+        <div class="stat"><b>${daysSinceFirst()}</b><span>天跨度</span></div>
+      </div>
+
+      <section class="card">
+        <div class="card-head"><h2>本周回顾</h2><span class="card-sub">最近 7 天</span></div>
+        <p class="muted">${weekSummary()}</p>
+        <ul class="prompts">
+          <li>最近一次让你停下来的小事是什么？</li>
+          <li>有谁的声音或习惯，你不想忘记？</li>
+          <li>哪件旧事，现在想起来有了新的意思？</li>
+        </ul>
+        <p class="muted" style="margin-top:10px">回忆提示是固定模板，不是 AI 生成。</p>
+      </section>
+
+      <h2>最近记忆</h2>
+      ${recent.length ? recent.map(entryCard).join('') : emptyBlock('还没有记忆', '点右下角的 + 写下第一条。')}
+    `);
+  }
+
+  function daysSinceFirst() {
+    if (!entries.length) return 0;
+    const dates = entries.map((e) => e.date).filter(Boolean).sort();
+    if (!dates.length) return 0;
+    const first = new Date(dates[0] + 'T00:00:00');
+    return Math.max(0, Math.round((Date.now() - first.getTime()) / 86400000));
+  }
+
+  function weekSummary() {
+    const cutoff = daysAgo(7);
+    const week = entries.filter((e) => e.date >= cutoff);
+    if (!week.length) return '最近 7 天没有新的记忆。翻一翻旧条目，也是整理的一种。';
+    const moods = {};
+    week.forEach((e) => { moods[e.mood] = (moods[e.mood] || 0) + 1; });
+    const top = Object.entries(moods).sort((a, b) => b[1] - a[1])[0];
+    return `最近 7 天写下 ${week.length} 条记忆，最多的心情是「${moodLabel(top[0])}」。`;
+  }
+
+  function entryCard(e) {
+    return `
+      <a class="entry-link" href="#/memory/${esc(e.id)}">
+        <article class="card">
+          <div class="card-head">
+            <span class="card-title">${esc(e.title)}</span>
+            <span class="card-sub">${fmtDate(e.date)}</span>
+          </div>
+          <p class="card-preview">${esc(e.content || '（无正文）')}</p>
+          <div class="tags">
+            <span class="tag sage">${esc(moodLabel(e.mood))}</span>
+            ${(e.tags || []).map((t) => `<span class="tag">${esc(t)}</span>`).join('')}
+            ${(e.media || []).length ? `<span class="tag sage">照片 ${e.media.length}</span>` : ''}
+          </div>
+        </article>
+      </a>`;
+  }
+
+  function emptyBlock(title, text) {
+    return `<div class="empty"><b>${esc(title)}</b><span>${esc(text)}</span></div>`;
+  }
+
+  function renderMemories() {
+    view(`
+      <h1>记忆</h1>
+      <div class="toolbar">
+        <input class="input" id="search" type="search" placeholder="搜索标题、正文或标签…" value="${esc(ui.q)}" aria-label="搜索记忆" />
+      </div>
+      <div class="chips" id="mood-chips" role="group" aria-label="按心情筛选">
+        <button class="chip" data-mood="" aria-pressed="${ui.mood === ''}">全部</button>
+        ${MOODS.map(([k, label]) => `<button class="chip" data-mood="${k}" aria-pressed="${ui.mood === k}">${label}</button>`).join('')}
+      </div>
+      ${allTags().length ? `<div class="chips" id="tag-chips" role="group" aria-label="按标签筛选">
+        <button class="chip" data-tag="" aria-pressed="${ui.tag === ''}">所有标签</button>
+        ${allTags().map((t) => `<button class="chip" data-tag="${esc(t)}" aria-pressed="${ui.tag === t}">${esc(t)}</button>`).join('')}
+      </div>` : ''}
+      <div id="entry-list"></div>
+    `);
+    paintEntries();
+    document.getElementById('search').addEventListener('input', (e) => { ui.q = e.target.value; paintEntries(); });
+    document.getElementById('mood-chips').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-mood]'); if (!b) return;
+      ui.mood = b.dataset.mood;
+      document.querySelectorAll('#mood-chips .chip').forEach((c) => c.setAttribute('aria-pressed', String(c.dataset.mood === ui.mood)));
+      paintEntries();
+    });
+    const tagChips = document.getElementById('tag-chips');
+    if (tagChips) tagChips.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-tag]'); if (!b) return;
+      ui.tag = b.dataset.tag;
+      document.querySelectorAll('#tag-chips .chip').forEach((c) => c.setAttribute('aria-pressed', String(c.dataset.tag === ui.tag)));
+      paintEntries();
+    });
+  }
+
+  function paintEntries() {
+    const q = ui.q.trim().toLowerCase();
+    const list = sorted().filter((e) => {
+      if (ui.mood && e.mood !== ui.mood) return false;
+      if (ui.tag && !(e.tags || []).includes(ui.tag)) return false;
+      if (!q) return true;
+      return (e.title + ' ' + (e.content || '') + ' ' + (e.tags || []).join(' ')).toLowerCase().includes(q);
+    });
+    document.getElementById('entry-list').innerHTML = list.length
+      ? list.map(entryCard).join('')
+      : emptyBlock('没有匹配的记忆', '试试清空搜索或筛选条件。');
+  }
+
+  function renderDetail(id) {
+    const e = get(id);
+    if (!e) { view(emptyBlock('记忆不存在', '它可能已被删除。') + '<p style="text-align:center"><a href="#/memories">返回列表</a></p>'); return; }
+    view(`
+      <p class="muted"><a href="#/memories">← 返回记忆</a></p>
+      <article class="card">
+        <div class="card-head"><h1 style="margin:0">${esc(e.title)}</h1></div>
+        <div class="detail-meta">
+          <span>${fmtDate(e.date)}</span>
+          <span class="tag sage">${esc(moodLabel(e.mood))}</span>
+          ${(e.tags || []).map((t) => `<span class="tag">${esc(t)}</span>`).join('')}
+        </div>
+        <div class="prose">${esc(e.content || '（无正文）')}</div>
+        ${(e.media || []).length ? `<div class="gallery">${e.media.map((m) => `
+          <figure><img src="${safeDataUrl(m.dataUrl)}" alt="${esc(m.name || '记忆照片')}" loading="lazy" />
+          <figcaption>${esc(m.name || '照片')}</figcaption></figure>`).join('')}</div>` : ''}
+        <div class="btn-row">
+          <a class="btn ghost" href="#/edit/${esc(e.id)}">编辑</a>
+          <button class="btn danger" id="delete-entry">删除</button>
+        </div>
+      </article>
+    `);
+    document.getElementById('delete-entry').addEventListener('click', () => {
+      if (!confirm('删除后不可恢复，确定吗？')) return;
+      save(entries.filter((x) => x.id !== e.id));
+      toast('已删除');
+      location.hash = '#/memories';
+    });
+  }
+
+  function renderEdit(id) {
+    const existing = id ? get(id) : null;
+    if (id && !existing) { view(emptyBlock('记忆不存在', '无法编辑。')); return; }
+    draft = existing
+      ? JSON.parse(JSON.stringify(existing))
+      : { id: uid(), title: '', content: '', date: daysAgo(0), mood: 'neutral', tags: [], media: [], createdAt: new Date().toISOString() };
+
+    view(`
+      <h1>${existing ? '编辑记忆' : '新的记忆'}</h1>
+      <form id="entry-form" class="card" novalidate>
+        <div class="field">
+          <label class="label" for="f-title">标题</label>
+          <input class="input" id="f-title" value="${esc(draft.title)}" placeholder="这段记忆的名字" required />
+        </div>
+        <div class="field">
+          <label class="label" for="f-date">日期</label>
+          <input class="input" id="f-date" type="date" value="${esc(draft.date)}" />
+        </div>
+        <div class="field">
+          <label class="label" for="f-mood">心情</label>
+          <select class="select" id="f-mood">
+            ${MOODS.map(([k, label]) => `<option value="${k}" ${draft.mood === k ? 'selected' : ''}>${label}</option>`).join('')}
+          </select>
+        </div>
+        <div class="field">
+          <label class="label" for="f-tags">标签（逗号分隔）</label>
+          <input class="input" id="f-tags" value="${esc((draft.tags || []).join(', '))}" placeholder="家庭, 童年, 北京" />
+        </div>
+        <div class="field">
+          <label class="label" for="f-content">正文</label>
+          <textarea class="textarea" id="f-content" placeholder="写下这段记忆…">${esc(draft.content)}</textarea>
+        </div>
+        <div class="field">
+          <label class="label" for="f-media">照片（最多 ${MAX_MEDIA} 张，仅存本机）</label>
+          <input class="input" id="f-media" type="file" accept="image/*" multiple />
+          <div class="gallery" id="media-list"></div>
+        </div>
+        <div class="btn-row">
+          <button class="btn" type="submit">保存</button>
+          <a class="btn ghost" href="${existing ? '#/memory/' + esc(draft.id) : '#/'}">取消</a>
+        </div>
+      </form>
+    `);
+    paintMedia();
+
+    document.getElementById('f-media').addEventListener('change', async (ev) => {
+      const files = [...ev.target.files].slice(0, MAX_MEDIA - (draft.media || []).length);
+      if (!files.length) return;
+      for (const file of files) {
+        if (!file.type.startsWith('image/')) continue;
+        try {
+          const dataUrl = await compressImage(file);
+          draft.media.push({ id: uid(), name: file.name, dataUrl });
+        } catch (err) {
+          toast(err.message || '图片读取失败');
+        }
+      }
+      ev.target.value = '';
+      paintMedia();
+    });
+
+    document.getElementById('entry-form').addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      const title = document.getElementById('f-title').value.trim();
+      if (!title) { toast('请填写标题'); document.getElementById('f-title').focus(); return; }
+      const next = {
+        ...draft,
+        title,
+        date: document.getElementById('f-date').value || daysAgo(0),
+        mood: document.getElementById('f-mood').value,
+        content: document.getElementById('f-content').value,
+        tags: document.getElementById('f-tags').value.split(',').map((t) => t.trim()).filter(Boolean),
+        updatedAt: new Date().toISOString(),
+      };
+      const list = existing ? entries.map((x) => (x.id === next.id ? next : x)) : [next, ...entries];
+      if (!save(list)) return;
+      toast('已保存');
+      draft = null;
+      location.hash = '#/memory/' + next.id;
+    });
+  }
+
+  function paintMedia() {
+    const el = document.getElementById('media-list');
+    if (!el) return;
+    if (!(draft.media || []).length) { el.innerHTML = '<p class="muted">还没有照片。</p>'; return; }
+    el.innerHTML = draft.media.map((m, i) => `
+      <figure>
+        <img src="${safeDataUrl(m.dataUrl)}" alt="${esc(m.name || '照片')}" />
+        <figcaption>${esc(m.name || '照片')} · <button type="button" class="chip" data-remove="${i}" style="padding:0 8px">移除</button></figcaption>
+      </figure>`).join('');
+    el.querySelectorAll('[data-remove]').forEach((b) => b.addEventListener('click', () => {
+      draft.media.splice(Number(b.dataset.remove), 1);
+      paintMedia();
+    }));
+  }
+
+  function compressImage(file, maxWidth = 1280, quality = 0.82) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('图片读取失败'));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('图片解析失败'));
+        img.onload = () => {
+          const scale = Math.min(1, maxWidth / img.width);
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.round(img.width * scale);
+          canvas.height = Math.round(img.height * scale);
+          canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+          resolve(canvas.toDataURL('image/jpeg', quality));
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function renderProfile() {
+    const s = statCounts();
+    const theme = document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
+    view(`
+      <h1>我的</h1>
+      <section class="card">
+        <div class="card-head"><h2 style="margin:0">本地档案</h2><span class="card-sub">Demo 用户</span></div>
+        <dl class="kv" style="margin-top:12px">
+          <dt>记忆</dt><dd>${s.entries} 条</dd>
+          <dt>照片</dt><dd>${s.media} 张</dd>
+          <dt>标签</dt><dd>${s.tags} 个</dd>
+          <dt>占用</dt><dd>${storageKB()} KB（localStorage）</dd>
+        </dl>
+      </section>
+
+      <section class="card">
+        <h2>外观</h2>
+        <p class="muted">当前：${theme === 'dark' ? '深色' : '浅色'}。跟随你的选择保存在本机。</p>
+        <button class="btn ghost" id="toggle-theme">切换为${theme === 'dark' ? '浅色' : '深色'}</button>
+      </section>
+
+      <section class="card">
+        <h2>数据</h2>
+        <p class="muted">数据只在本浏览器。换设备请导出 JSON 再导入。</p>
+        <div class="btn-row">
+          <button class="btn" id="export">导出备份</button>
+          <label class="btn ghost" for="import" style="cursor:pointer">导入备份</label>
+          <input id="import" type="file" accept="application/json" hidden />
+          <button class="btn danger" id="wipe">清空全部</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>关于</h2>
+        <p class="muted">Memoir 记忆工作台 Web Demo v0.1 · 本地优先，无服务器、无追踪。完整产品（家庭空间、故事书、数字遗产）见 <a href="https://zhubao315.github.io/memoir/" target="_blank" rel="noopener">Memoir 首页</a>。</p>
+      </section>
+    `);
+
+    document.getElementById('toggle-theme').addEventListener('click', () => {
+      const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+      document.documentElement.dataset.theme = next;
+      localStorage.setItem(THEME_KEY, next);
+      renderProfile();
+      toast('已切换外观');
+    });
+
+    document.getElementById('export').addEventListener('click', () => {
+      download('memoir-backup-' + daysAgo(0) + '.json', JSON.stringify(entries, null, 2));
+      toast('备份已导出');
+    });
+
+    document.getElementById('import').addEventListener('change', (ev) => {
+      const file = ev.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const data = JSON.parse(String(reader.result));
+          const list = Array.isArray(data) ? data : Array.isArray(data.entries) ? data.entries : null;
+          if (!list || !list.every(isEntry)) throw new Error('格式不正确：需要记忆数组');
+          if (!confirm(`将用备份中的 ${list.length} 条记忆替换当前数据，确定吗？`)) return;
+          const clean = list.map((e) => ({
+            ...e,
+            media: (Array.isArray(e.media) ? e.media : [])
+              .filter((m) => m && safeDataUrl(m.dataUrl))
+              .slice(0, MAX_MEDIA),
+          }));
+          if (save(clean)) { toast('已导入'); location.hash = '#/'; route(); }
+        } catch (err) {
+          toast('导入失败：' + err.message);
+        }
+      };
+      reader.readAsText(file);
+      ev.target.value = '';
+    });
+
+    document.getElementById('wipe').addEventListener('click', () => {
+      if (!confirm('清空后无法恢复（除非你有备份）。确定吗？')) return;
+      save([]);
+      toast('已清空');
+      location.hash = '#/';
+      route();
+    });
+  }
+
+  // ---------------------------------------------------------------- boot
+  document.documentElement.dataset.theme = localStorage.getItem(THEME_KEY) || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+  window.addEventListener('hashchange', route);
+  route();
+
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  }
+})();
