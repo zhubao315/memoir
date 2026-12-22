@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="description" content="Memoir 记忆工作台 Web Demo：本地优先的个人记忆、人生故事与家庭传承体验。数据只保存在你的浏览器。" />
+  <meta name="theme-color" content="#192A33" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="Memoir" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" href="icon.svg" type="image/svg+xml" />
+  <title>Memoir · 记忆工作台（Web Demo）</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <a class="skip" href="#view">跳到内容</a>
+
+  <div class="app">
+    <header class="topbar">
+      <a class="brand" href="#/">
+        <span class="brand-mark" aria-hidden="true">M</span>
+        <span class="brand-text">Memoir<small>记忆工作台 · Web Demo</small></span>
+      </a>
+      <nav class="topnav" aria-label="主导航">
+        <a href="#/" data-nav="home">首页</a>
+        <a href="#/memories" data-nav="memories">记忆</a>
+        <a href="#/profile" data-nav="profile">我的</a>
+      </nav>
+    </header>
+
+    <main id="view" class="view" tabindex="-1"></main>
+
+    <footer class="foot">
+      <span>本地演示版 · 数据只保存在此浏览器</span>
+      <span aria-hidden="true">·</span>
+      <a href="https://github.com/zhubao315/memoir" target="_blank" rel="noopener">源码</a>
+      <span aria-hidden="true">·</span>
+      <a href="https://zhubao315.github.io/memoir/" target="_blank" rel="noopener">Memoir 首页</a>
+    </footer>
+
+    <nav class="fab-nav" aria-label="快捷操作">
+      <a class="fab" href="#/edit" aria-label="新建记忆 +">+</a>
+    </nav>
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
