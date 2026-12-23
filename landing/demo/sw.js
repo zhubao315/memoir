@@ -1,5 +1,5 @@
 /* Memoir Web Demo service worker: app-shell cache, offline fallback. */
-const CACHE = 'memoir-demo-v5';
+const CACHE = 'memoir-demo-v6';
 const ASSETS = ['./', './index.html', './style.css', './app.js', './manifest.webmanifest', './icon.svg'];
 
 self.addEventListener('install', (event) => {
