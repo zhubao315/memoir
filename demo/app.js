@@ -190,9 +190,9 @@
   // ---------------------------------------------------------------- share / merge
   function bookMeta() {
     try {
-      return Object.assign({ title: '我的人生故事', dedication: '' }, JSON.parse(localStorage.getItem(BOOK_KEY) || '{}'));
+      return Object.assign({ title: '我的人生故事', dedication: '', theme: 'archive' }, JSON.parse(localStorage.getItem(BOOK_KEY) || '{}'));
     } catch (e) {
-      return { title: '我的人生故事', dedication: '' };
+      return { title: '我的人生故事', dedication: '', theme: 'archive' };
     }
   }
 
@@ -341,6 +341,7 @@
     [/^\/timeline$/, renderTimeline],
     [/^\/book$/, renderBook],
     [/^\/trash$/, renderTrash],
+    [/^\/insights$/, renderInsights],
   ];
 
   function route() {
@@ -360,7 +361,8 @@
     const key = hash.startsWith('/memories') || hash.startsWith('/memory') ? 'memories'
       : hash.startsWith('/profile') ? 'profile'
       : hash.startsWith('/timeline') ? 'timeline'
-      : hash.startsWith('/trash') ? 'profile' : 'home';
+      : hash.startsWith('/trash') ? 'profile'
+      : hash.startsWith('/insights') ? 'home' : 'home';
     document.querySelectorAll('[data-nav]').forEach((a) => {
       if (a.dataset.nav === key) a.setAttribute('aria-current', 'page');
       else a.removeAttribute('aria-current');
@@ -406,6 +408,7 @@
       <div class="btn-row" style="margin:-6px 0 20px">
         <a class="btn ghost" href="#/book">生成人生故事书</a>
         <a class="btn ghost" href="#/timeline">按时间轴回看</a>
+        <a class="btn ghost" href="#/insights">查看洞察</a>
       </div>
 
       <h2>最近记忆</h2>
@@ -499,6 +502,15 @@
       : emptyBlock('没有匹配的记忆', '试试清空搜索或筛选条件。');
   }
 
+  function relatedMemories(e) {
+    const tags = e.tags || [];
+    if (!tags.length) return [];
+    return visible()
+      .filter((x) => x.id !== e.id && (x.tags || []).some((t) => tags.includes(t)))
+      .sort((a, b) => (b.tags || []).filter((t) => tags.includes(t)).length - (a.tags || []).filter((t) => tags.includes(t)).length)
+      .slice(0, 3);
+  }
+
   function renderDetail(id) {
     const e = get(id);
     if (!e) { view(emptyBlock('记忆不存在', '它可能已被删除。') + '<p style="text-align:center"><a href="#/memories">返回列表</a></p>'); return; }
@@ -519,6 +531,12 @@
           <figure><button type="button" class="photo-btn" data-photo="${i}" aria-label="查看大图：${esc(m.name || '照片')}">
             <img src="${safeDataUrl(m.dataUrl)}" alt="${esc(m.name || '记忆照片')}" loading="lazy" /></button>
           <figcaption>${esc(m.name || '照片')}</figcaption></figure>`).join('')}</div>` : ''}
+
+        ${relatedMemories(e).length ? `<div class="related">
+          <h2 style="font-size:17px;margin:18px 0 8px">相关记忆</h2>
+          ${relatedMemories(e).map((r) => `<a class="related-link" href="#/memory/${esc(r.id)}">
+            <span>${esc(r.title)}</span><span class="muted">${fmtDate(r.date)}</span></a>`).join('')}
+        </div>` : ''}
 
         ${history.length ? `<details class="history">
           <summary>历史版本（${history.length}）</summary>
@@ -797,6 +815,75 @@
     });
   }
 
+  function renderInsights() {
+    const list = visible();
+    if (!list.length) { view(emptyBlock('还没有可分析的记忆', '写几条之后，这里会出现分布。')); return; }
+    const s = statCounts();
+    const moodCounts = MOODS.map(([k, label]) => [label, list.filter((e) => e.mood === k).length]);
+    const moodMax = Math.max(1, ...moodCounts.map((x) => x[1]));
+    const years = {};
+    list.forEach((e) => { const y = (e.date || '').slice(0, 4) || '未标注'; years[y] = (years[y] || 0) + 1; });
+    const yearKeys = Object.keys(years).sort((a, b) => b.localeCompare(a));
+    const yearMax = Math.max(1, ...Object.values(years));
+    const tagCounts = {};
+    list.forEach((e) => (e.tags || []).forEach((t) => { tagCounts[t] = (tagCounts[t] || 0) + 1; }));
+    const topTags = Object.entries(tagCounts).sort((a, b) => b[1] - a[1]).slice(0, 8);
+    const months = [];
+    for (let i = 11; i >= 0; i -= 1) {
+      const d = new Date();
+      d.setDate(1);
+      d.setMonth(d.getMonth() - i);
+      const key = d.toISOString().slice(0, 7);
+      months.push([key, list.filter((e) => (e.date || '').startsWith(key)).length]);
+    }
+    const monthMax = Math.max(1, ...months.map((m) => m[1]));
+    const last30 = list.filter((e) => e.date >= daysAgo(30)).length;
+
+    view(`
+      <h1>洞察</h1>
+      <p class="lead">只根据本机现有记忆计算。样本小的时候，分布只是描述，不是结论。</p>
+
+      <div class="stats" role="group" aria-label="总览">
+        <div class="stat"><b>${s.entries}</b><span>记忆</span></div>
+        <div class="stat"><b>${s.media}</b><span>照片</span></div>
+        <div class="stat"><b>${s.tags}</b><span>标签</span></div>
+        <div class="stat"><b>${last30}</b><span>近 30 天</span></div>
+      </div>
+
+      <section class="card">
+        <h2>心情分布</h2>
+        ${moodCounts.map(([label, n]) => `
+          <div class="bar-row">
+            <span class="bar-label">${label}</span>
+            <span class="bar" aria-hidden="true"><span style="width:${Math.round((n / moodMax) * 100)}%"></span></span>
+            <span class="bar-num">${n}</span>
+          </div>`).join('')}
+      </section>
+
+      <section class="card">
+        <h2>近 12 个月</h2>
+        <div class="month-grid" role="img" aria-label="近 12 个月每月记忆数">
+          ${months.map(([k, n]) => `<div class="month"><span class="month-bar" style="height:${Math.max(4, Math.round((n / monthMax) * 72))}px" title="${k}: ${n}"></span><span class="month-label">${k.slice(2)}</span><span class="month-num">${n}</span></div>`).join('')}
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>按年份</h2>
+        ${yearKeys.map((y) => `
+          <div class="bar-row">
+            <span class="bar-label">${esc(y)}</span>
+            <span class="bar" aria-hidden="true"><span style="width:${Math.round((years[y] / yearMax) * 100)}%"></span></span>
+            <span class="bar-num">${years[y]}</span>
+          </div>`).join('')}
+      </section>
+
+      <section class="card">
+        <h2>常用标签</h2>
+        <div class="tags">${topTags.map(([t, n]) => `<span class="tag">${esc(t)} · ${n}</span>`).join('') || '<span class="muted">还没有标签。</span>'}</div>
+      </section>
+    `);
+  }
+
   function renderTimeline() {
     const tags = allTags();
     const list = entries.filter((e) => !ui.tlTag || (e.tags || []).includes(ui.tlTag));
@@ -859,6 +946,12 @@
             <input class="input" id="book-title-input" value="${esc(meta.title)}" maxlength="60" /></div>
           <div class="field"><label class="label" for="book-dedication-input">献词（可选）</label>
             <input class="input" id="book-dedication-input" value="${esc(meta.dedication)}" maxlength="120" placeholder="献给…" /></div>
+          <div class="field"><label class="label" for="book-theme">封面</label>
+            <select class="select" id="book-theme">
+              <option value="archive" ${meta.theme === 'archive' ? 'selected' : ''}>档案（暖）</option>
+              <option value="ivory" ${meta.theme === 'ivory' ? 'selected' : ''}>纸白（素）</option>
+              <option value="ink" ${meta.theme === 'ink' ? 'selected' : ''}>墨色（深）</option>
+            </select></div>
         </div>
         <div class="btn-row" style="margin:0 0 18px">
           <button class="btn" id="book-print">打印 / 存为 PDF</button>
@@ -867,7 +960,7 @@
         </div>
       </div>
       <article class="book" id="book">
-        <header class="book-cover">
+        <header class="book-cover theme-${esc(meta.theme)}">
           <p class="eyebrow">MEMOIR · 私人记忆档案</p>
           <h1 id="book-title">${esc(meta.title)}</h1>
           <p class="book-dedication muted" id="book-dedication">${esc(meta.dedication)}</p>
@@ -909,6 +1002,12 @@
       saveBookMeta(m);
       document.getElementById('book-dedication').textContent = m.dedication;
     });
+    document.getElementById('book-theme').addEventListener('change', (ev) => {
+      const m = bookMeta();
+      m.theme = ev.target.value;
+      saveBookMeta(m);
+      document.querySelector('.book-cover').className = 'book-cover theme-' + m.theme;
+    });
   }
 
   function bookGroups() {
@@ -944,11 +1043,15 @@
   .cover { text-align: center; padding: 80px 0 60px; border-bottom: 1px solid var(--mist); }
   .kicker { letter-spacing: .2em; color: var(--amber); font-size: 12px; }
   .dedication { color: var(--sage); font-style: italic; }
+  .cover.theme-archive { background: rgba(183, 123, 80, 0.08); }
+  .cover.theme-ivory { background: #fff; border: 1px solid var(--mist); }
+  .cover.theme-ink { background: #192A33; color: #F5F0E7; }
+  .cover.theme-ink .kicker { color: #D2B47A; }
   .entry { margin-bottom: 36px; page-break-inside: avoid; }
   footer { margin-top: 60px; color: var(--sage); font-size: 12px; text-align: center; }
   @media print { body { max-width: none; padding: 0; } .year { page-break-before: always; } }
 </style></head><body>
-<header class="cover"><p class="kicker">MEMOIR · 私人记忆档案</p><h1>${esc(meta.title)}</h1>${meta.dedication ? `<p class="dedication">${esc(meta.dedication)}</p>` : ''}<p>${entries.length} 段记忆 · 生成于 ${daysAgo(0)}</p></header>
+<header class="cover theme-${esc(meta.theme)}"><p class="kicker">MEMOIR · 私人记忆档案</p><h1>${esc(meta.title)}</h1>${meta.dedication ? `<p class="dedication">${esc(meta.dedication)}</p>` : ''}<p>${entries.length} 段记忆 · 生成于 ${daysAgo(0)}</p></header>
 ${years.map((y) => `<section class="year"><h2>${y}</h2>${groups[y].map((e) => `<article class="entry"><h3>${esc(e.title)}</h3><p class="meta">${fmtDate(e.date)} · ${esc(moodLabel(e.mood))}${(e.tags || []).length ? ' · ' + (e.tags || []).map(esc).join(' / ') : ''}</p><div class="body">${esc(e.content || '')}</div>${(e.media || []).map((m) => `<img src="${safeDataUrl(m.dataUrl)}" alt="${esc(m.name || '照片')}">`).join('')}</article>`).join('')}</section>`).join('')}
 <footer>由 Memoir 记忆工作台生成 · 数据仅在本机</footer></body></html>`;
   }
